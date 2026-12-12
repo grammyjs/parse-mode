@@ -2,7 +2,13 @@ import type { MessageEntity } from "./deps.deno.ts";
 import { FormattedString } from "./format.ts";
 import { copyMessageEntity } from "./util.ts";
 
-export const supportedEntities = ["amp", "lt", "gt", "quot"];
+const namedEntities = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+]);
+export const supportedEntities = [...namedEntities.keys()];
 export const supportedTags = [
   "b",
   "strong",
@@ -87,6 +93,19 @@ export function isValidCodePoint(codePoint: number): boolean {
     codePoint >= 0 &&
     codePoint <= maxCodePoint &&
     !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+  );
+}
+
+function decodeAttributeValue(value: string): string {
+  return value.replace(
+    /&(?:([a-z]+)|#(\d+)|#[xX]([\da-fA-F]+));/g,
+    (reference, name, decimal, hex) => {
+      if (name) return namedEntities.get(name) ?? reference;
+      const codePoint = hex ? parseInt(hex, 16) : Number(decimal);
+      return isValidCodePoint(codePoint)
+        ? String.fromCodePoint(codePoint)
+        : reference;
+    },
   );
 }
 
@@ -236,7 +255,7 @@ export class HTMLStreamParser {
     }
 
     if (!this.workingTag.attrs.has(attrName)) {
-      this.workingTag.attrs.set(attrName, attrValue);
+      this.workingTag.attrs.set(attrName, decodeAttributeValue(attrValue));
     }
   }
 
@@ -456,10 +475,10 @@ export class HTMLStreamParser {
     // If `>` or whitespace in bare mode, we are done building attr value
     const isWhitespaceChar = isWhitespace(char);
     if (char === ">" || isWhitespaceChar) {
-      // Only respect the first seen attr value for the attr name
-      const attrValue = this.workingTag.attrs.get(this.workingAttributeName) ??
-        this.workingBufferText;
-      this.workingTag.attrs.set(this.workingAttributeName, attrValue);
+      this.setValuedAttribute(
+        this.workingAttributeName,
+        this.workingBufferText,
+      );
 
       // We can clear attribute related buffers now that we have completed a attr name-value pair
       this.workingAttributeName = "";
@@ -504,10 +523,10 @@ export class HTMLStreamParser {
     // The only way to end a quoted attr value is to provide the matching quote char
     // After completing attr value, we must decide if building next attr name or ending opening tag
     if (char === this.attributeValueQuoteChar) {
-      // Only respect the first seen attr value for the attr name
-      const attrValue = this.workingTag.attrs.get(this.workingAttributeName) ??
-        this.workingBufferText;
-      this.workingTag.attrs.set(this.workingAttributeName, attrValue);
+      this.setValuedAttribute(
+        this.workingAttributeName,
+        this.workingBufferText,
+      );
 
       // We can clear attribute related buffers now that we have completed a attr name-value pair
       this.workingAttributeName = "";
@@ -701,22 +720,8 @@ export class HTMLStreamParser {
     this.fullTagOrEntityBufferText += char;
 
     if (char === ";") {
-      switch (this.workingBufferText) {
-        case "amp":
-          this.text += "&";
-          break;
-        case "lt":
-          this.text += "<";
-          break;
-        case "gt":
-          this.text += ">";
-          break;
-        case "quot":
-          this.text += '"';
-          break;
-        default:
-          this.text += this.fullTagOrEntityBufferText;
-      }
+      this.text += namedEntities.get(this.workingBufferText) ??
+        this.fullTagOrEntityBufferText;
       this.resetWorkState();
       return;
     }

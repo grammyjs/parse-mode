@@ -16,7 +16,8 @@ The following characters must be replaced with HTML entities:
 | `>`       | `&gt;`      |
 | `&`       | `&amp;`     |
 
-All other HTML entities (numeric or named) are supported.
+`HTMLStreamParser` decodes `&amp;`, `&lt;`, `&gt;`, `&quot;`, and decimal and hexadecimal numeric references in text and attribute values.
+For example, `<a href="https://example.com/?a=1&amp;b=2">link</a>` produces a link to `https://example.com/?a=1&b=2`.
 
 ---
 

@@ -95,6 +95,62 @@ describe("HTMLStreamParser", () => {
     assertEquals(entity.url, "https://grammy.dev");
   });
 
+  it("decodes character references in link URLs across chunk boundaries", () => {
+    const input = '<a href="https://example.com/?a=1&amp;b=2">link</a>';
+    for (let i = 0; i <= input.length; i++) {
+      const parser = new HTMLStreamParser();
+      parser.add(input.slice(0, i));
+      parser.add(input.slice(i));
+
+      const formatted = parser.toFormattedString();
+      assertEquals(formatted.rawText, "link");
+      assertEquals(formatted.rawEntities, [
+        {
+          type: "text_link",
+          offset: 0,
+          length: 4,
+          url: "https://example.com/?a=1&b=2",
+        },
+      ]);
+    }
+  });
+
+  it("decodes quoted and bare attribute values once, after tokenization", () => {
+    const parser = new HTMLStreamParser();
+    parser.add('<a href="&quot;&amp;lt;&lt;&gt;" href="ignored">x</a>');
+    parser.add("<a href=&#65;&#X1F600;&#x3E;>🙂</a>");
+
+    const formatted = parser.toFormattedString();
+    assertEquals(formatted.rawText, "x🙂");
+    assertEquals(formatted.rawEntities, [
+      { type: "text_link", offset: 0, length: 1, url: '"&lt;<>' },
+      { type: "text_link", offset: 1, length: 2, url: "A😀>" },
+    ]);
+  });
+
+  it("decodes character references before validating attribute values", () => {
+    const parser = new HTMLStreamParser();
+    parser.add("<span class='tg&#45;spoiler'>hidden</span>");
+
+    const formatted = parser.toFormattedString();
+    assertEquals(formatted.rawText, "hidden");
+    assertEquals(formatted.rawEntities, [
+      { type: "spoiler", offset: 0, length: 6 },
+    ]);
+  });
+
+  it("preserves unknown, malformed and incomplete references in attributes", () => {
+    const parser = new HTMLStreamParser();
+    const url = "&AMP;&unknown;&#xD800;&#1114112;&#x;&#;&amp";
+    parser.add(`<a href="${url}">link</a>`);
+
+    const formatted = parser.toFormattedString();
+    assertEquals(formatted.rawText, "link");
+    assertEquals(formatted.rawEntities, [
+      { type: "text_link", offset: 0, length: 4, url },
+    ]);
+  });
+
   it("accepts closing tags with trailing whitespace before >", () => {
     const parser = new HTMLStreamParser();
     parser.add("<b>bold text</b   >");
